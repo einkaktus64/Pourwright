@@ -1,0 +1,22 @@
+# Status
+
+## Done
+- T1: scaffold — Vite + React + TypeScript + Vitest, pinned deps, Pages-ready config (base `/pourwright/`).
+- T2: STL parse + mesh normalisation.
+- T3: example egg generator.
+- T4: binary STL export + round-trip test.
+- T5: 3D viewer + dimensions + example egg.
+- T5b: keyboard-accessible Load STL control.
+- T6: Download STL button.
+- T7: Pages workflow + README + license.
+- T8: pure manifold validation module (src/geometry/manifold.ts: initManifold + checkMesh round trip) with 7 Node tests — closed cube/egg pass, open mesh rejected ('NotManifold'), NaN vertex rejected ('NonFiniteVertex').
+- T9: ES module Web Worker (src/worker/: typed messages, geometryWorker, client) — all geometry (parse → normalise → manifold validate) runs off the main thread; wasm loaded via Vite ?url + locateFile; visible progress phases; exact broken-mesh error; stale-request dropping and worker-crash recovery; App.tsx integration with progress status line.
+- T10: pure mold geometry (src/geometry/mold.ts: makeMold — box grown by wall on all six sides, vertical parting plane via splitByPlane with half A on −N / half B on +N, pour-channel cylinder from box top to 1 mm below the parting-plane cross-section top, trapped-air flag) with 11 Node tests covering the brief's tests 1, 2, 3, 5, 7 plus extras (trapped-air true/false, plane-miss error, box/channel dimensions); small refactor: meshToManifold extracted from checkMesh in src/geometry/manifold.ts. Test count now 55.
+- T11: fit and safety in src/geometry/mold.ts — alignment keys (four frustum pegs on A, clearance-oversized sockets on B, oriented along N via exact 90° rotate; keys default OFF so M3's volume test stays green; wall ≥ key diameter + 2×clearance + 1 mm check with a 'keys-dont-fit' result), undercut check (model split at the parting plane, cut faces ignored, faces with dot(outward normal, pull dir) < −0.01 flagged with area + triangle count), material estimate (cavity ∪ channel in ml via inclusion–exclusion). 8 Node tests in tests/mold-fit.test.ts covering the brief's tests 4 and 6 plus the wall check, key engagement and the material-estimate cross-check. Test count now 63.
+- T12 (M5): interface — mold building moved entirely into the worker (worker caches the validated mesh; `make-mold` answers `mold-done` with transferred typed arrays; client keeps a separate `pendingMold` slot with `SupersededError` so overlapping rebuilds and stale responses are safe; mold build auto-runs after load, parameter edits debounced 350 ms). Pure `orientHalfForPrint` + `computeFaceNormals` in src/geometry/mold-export.ts rotate each half parting-face-up at Z = 0 for export; `exportBinaryStl` accepts mold halves; `moldHalfFilename` yields `pourwright-<model>-half-a.stl` / `-half-b.stl`. App.tsx: full control panel (parting axis X/Y radios, parting-offset slider, wall, pour Ø, keys + key Ø/height/clearance), preview explode slider + show-model toggle, readout (size, triangles, wax estimate, keys), single banner (undercut first, then trapped air, else >500k-triangles warning), exact broken-mesh and keys-dont-fit messages, export enabled unless the mold failed. Scene.ts: two-tone mold halves, explode separation, red undercut overlay with polygon offset, full disposal. styles.css: mobile-first (view on top, controls below) with ≥900px desktop split (view left, 360px scrolling panel right), light/dark themes, border-box reset, focus rings. 9 new tests in tests/mold-export.test.ts (orientation for all axis/half combos, normals, exactness, end-to-end cube export→parse, filenames). Test count now 72. Browser-verified at 390 px and 1280 px, light and dark: auto-build, explode, show-model, undercut red highlight + warning banner, trapped-air suffix, debounced rebuilds, export filenames and Z = 0 orientation, broken-mesh and keys-dont-fit banners. Review fixes folded in: worker caches an intact copy of the validated mesh before the done event detaches its buffers; worker crash now also rejects a pending mold build (UI could otherwise hang on "Building the mold…"); export orients with the axis the mold was built with, not live params; parting-axis group uses a proper radiogroup pattern; global border-box + mobile document-flow fix removed a 17 px horizontal overflow and a mid-panel footer.
+
+## Next
+- None — all five milestones of the brief are implemented. Awaiting user review/approval of M5; nothing is committed (user commits).
+
+## Known problems
+- None. (Vite >500 kB chunk-size warning is informational only, not a defect.)
