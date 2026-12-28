@@ -6,8 +6,9 @@
  * here and never in `src/geometry` or `src/stl`, so those stay worker-safe.
  *
  * The renderer keeps its canvas opaque with a theme colour read from CSS
- * custom properties; call `setBackground` whenever the OS colour scheme
- * changes (see `Viewer`).
+ * custom properties; `applyTheme` syncs the key light colour/intensity and
+ * the canvas background whenever the OS colour scheme changes, and the
+ * matchMedia listener is removed on `dispose`.
  */
 
 import {
@@ -40,11 +41,25 @@ const FAR_PLANE_RATIO = 100;
 /** Explode distance: fraction of the largest box extent used to pull halves apart. */
 const EXPLODE_FACTOR = 0.75;
 
-/** Colours for the two mold halves (cool greys, readable in both themes). */
-const HALF_A_COLOUR = 0x94a3b8;
-const HALF_B_COLOUR = 0x64748b;
-/** Red used for the undercut overlay. */
-const UNDERCUT_COLOUR = 0xdc2626;
+/** Colours for the two mold halves (DESIGN.md indigo direction). */
+const HALF_A_COLOUR = 0x5357e8;
+const HALF_B_COLOUR = 0x9a9df5;
+/** Cool grey for the model itself. */
+const MODEL_COLOUR = 0xb9bccf;
+/** Rose used for the undercut overlay. */
+const UNDERCUT_COLOUR = 0xde6872;
+
+/** Key light colour/intensity per theme (user-approved: warm key in light). */
+const KEY_LIGHT = {
+  light: { colour: 0xfdf8f1, intensity: 0.9 },
+  dark: { colour: 0xffffff, intensity: 0.95 },
+};
+/** Fill light: softens the shadow side of the mould halves. */
+const FILL_COLOUR = 0x94a3b8;
+const FILL_INTENSITY = 0.5;
+/** Ambient light (unchanged across themes): soft, even base. */
+const AMBIENT_INTENSITY = 0.4;
+
 
 /**
  * A mold ready for display: the two halves in model space, the flagged
@@ -77,11 +92,7 @@ export class Scene {
   private mold: {
     halfA: { mesh: Mesh; geometry: BufferGeometry; material: MeshStandardMaterial };
     halfB: { mesh: Mesh; geometry: BufferGeometry; material: MeshStandardMaterial };
-    undercut: {
-      mesh: Mesh;
-      geometry: BufferGeometry;
-      material: MeshStandardMaterial;
-    };
+    undercut: { mesh: Mesh; geometry: BufferGeometry; material: MeshStandardMaterial } | null;
   } | null = null;
   /** Largest extent of the mold box along any axis, used for explode distance. */
   private moldMaxExtent = 0;
@@ -90,6 +101,15 @@ export class Scene {
   /** Whether the model mesh is visible (controls the undercut overlay too). */
   private modelVisible = true;
   private readonly resizeObserver: ResizeObserver;
+
+  /** Theme-reactive lights, so `applyTheme` can retune them live. */
+  private readonly ambientLight: AmbientLight;
+  private readonly keyLight: DirectionalLight;
+  private readonly fillLight: DirectionalLight;
+  /** matchMedia listener for OS theme changes, removed on dispose. */
+  private readonly themeMedia: MediaQueryList;
+  private readonly onThemeChange = (e: MediaQueryListEvent): void =>
+    this.applyTheme(e.matches);
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -108,12 +128,19 @@ export class Scene {
 
     this.scene = new ThreeScene();
 
-    const ambient = new AmbientLight(0xffffff, 0.5);
-    this.scene.add(ambient);
+    this.ambientLight = new AmbientLight(0xffffff, AMBIENT_INTENSITY);
+    this.scene.add(this.ambientLight);
 
-    const directional = new DirectionalLight(0xffffff, 1.2);
-    directional.position.set(8, 6, 10);
-    this.scene.add(directional);
+    this.keyLight = new DirectionalLight(
+      KEY_LIGHT.light.colour,
+      KEY_LIGHT.light.intensity,
+    );
+    this.keyLight.position.set(8, 6, 10);
+    this.scene.add(this.keyLight);
+
+    this.fillLight = new DirectionalLight(FILL_COLOUR, FILL_INTENSITY);
+    this.fillLight.position.set(-6, -4, -8);
+    this.scene.add(this.fillLight);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -135,6 +162,12 @@ export class Scene {
     const initialHeight = this.container.clientHeight || 300;
     this.resize(initialWidth, initialHeight);
 
+    // Sync lights + canvas background with the OS colour scheme, then keep
+    // listening so a live theme switch is reflected without a reload.
+    this.themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
+    this.applyTheme(this.themeMedia.matches);
+    this.themeMedia.addEventListener("change", this.onThemeChange);
+
     this.animate();
   }
 
@@ -155,6 +188,20 @@ export class Scene {
   /** Renders one frame. */
   render(): void {
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Reads the OS colour scheme and retunes the theme-dependent parts of the
+   * scene: key light colour/intensity and the canvas clear colour.
+   */
+  private applyTheme(dark: boolean): void {
+    const theme = dark ? KEY_LIGHT.dark : KEY_LIGHT.light;
+    this.keyLight.color.set(theme.colour);
+    this.keyLight.intensity = theme.intensity;
+
+    const computed = getComputedStyle(document.documentElement);
+    const canvasBg = computed.getPropertyValue("--canvas-bg").trim();
+    this.setBackground(canvasBg || (dark ? "#0b0e14" : "#f1f5f9"));
   }
 
   /**
@@ -195,7 +242,7 @@ export class Scene {
     geometry.computeVertexNormals();
 
     const material = new MeshStandardMaterial({
-      color: 0x64748b, // cool slate grey — the model itself, not the accent
+      color: MODEL_COLOUR, // cool grey — the model itself, not the accent
       roughness: 0.55,
       metalness: 0.05,
     });
@@ -245,7 +292,7 @@ export class Scene {
 
   /**
    * Displays a mold (or null to clear it), building one shaded mesh per half
-   * from the typed arrays plus a red undercut overlay. The halves and overlay
+   * from the typed arrays plus the undercut overlay. The halves and overlay
    * stay in model space; the camera is reframed on the mold's outer box.
    */
   setMold(mold: MoldDisplay | null): void {
@@ -289,7 +336,7 @@ export class Scene {
     this.mold = {
       halfA: halfAMesh,
       halfB: halfBMesh,
-      undercut: { mesh: undercutMesh, geometry: undercutGeometry, material: undercutMaterial },
+      undercut: hasUndercut ? { mesh: undercutMesh, geometry: undercutGeometry, material: undercutMaterial } : null,
     };
 
     this.fitCameraToBox(new Box3(min, max));
@@ -319,7 +366,7 @@ export class Scene {
   setModelVisible(v: boolean): void {
     this.modelVisible = v;
     if (this.mesh) this.mesh.visible = v;
-    if (this.mold) {
+    if (this.mold && this.mold.undercut) {
       this.mold.undercut.mesh.visible = v && this.mold.undercut.geometry.attributes.position.count > 0;
     }
     this.render();
@@ -355,19 +402,22 @@ export class Scene {
     if (!this.mold) return;
     this.scene.remove(this.mold.halfA.mesh);
     this.scene.remove(this.mold.halfB.mesh);
-    this.scene.remove(this.mold.undercut.mesh);
+    if (this.mold.undercut) {
+      this.scene.remove(this.mold.undercut.mesh);
+      this.mold.undercut.geometry.dispose();
+      this.mold.undercut.material.dispose();
+    }
     this.mold.halfA.geometry.dispose();
     this.mold.halfA.material.dispose();
     this.mold.halfB.geometry.dispose();
     this.mold.halfB.material.dispose();
-    this.mold.undercut.geometry.dispose();
-    this.mold.undercut.material.dispose();
     this.mold = null;
     this.moldMaxExtent = 0;
   }
 
   /** Cancel the render loop, dispose of every three.js object, detach listeners and remove the canvas. */
   dispose(): void {
+    this.themeMedia.removeEventListener("change", this.onThemeChange);
     if (this.animationFrameId !== null) {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;

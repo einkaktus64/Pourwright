@@ -16,6 +16,8 @@ export interface SliderProps
   label: string;
   /** Live value text shown next to the label (e.g. "0.00 mm"). */
   valueLabel: string;
+  /** id for the range input, used by the label's htmlFor. */
+  htmlFor?: string;
   min: number | string;
   max: number | string;
   step: number | string;

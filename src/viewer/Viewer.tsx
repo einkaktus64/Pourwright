@@ -64,23 +64,5 @@ export default function Viewer({ mesh, mold, explode, showModel }: ViewerProps) 
     scene.setModelVisible(showModel);
   }, [showModel]);
 
-  // Keep the canvas background in sync with the OS colour scheme, including
-  // when the user switches themes while the page is open.
-  useEffect(() => {
-    const scene = sceneRef.current;
-    if (!scene) return;
-
-    const updateBackground = (): void => {
-      const computed = getComputedStyle(document.documentElement);
-      const canvasBg = computed.getPropertyValue("--canvas-bg").trim();
-      scene.setBackground(canvasBg || "rgb(241, 245, 249)");
-    };
-
-    updateBackground();
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    media.addEventListener("change", updateBackground);
-    return () => media.removeEventListener("change", updateBackground);
-  }, []);
-
   return <div className="viewer" ref={containerRef} />;
 }

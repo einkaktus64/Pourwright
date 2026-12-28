@@ -1,32 +1,42 @@
 /*
  * Pourwright — Banner component.
- * Error (role="alert") and warning (role="status") banners with full
- * background tint, text colour, 1px border, no radius. Colour is never the
- * only meaning — banners carry plain-language text.
+ * Error and warning banners: a status dot paired with plain-language text
+ * (never colour alone), full background tint and a 1px border. `tone` picks
+ * the dot colour and tint; `role` defaults to "status" for warnings and
+ * "alert" for errors, but callers may override it (a keys-don't-fit failure
+ * is advisory text with an alert role).
  * No remote assets, no dependencies.
  */
 
 import type { ReactNode } from "react";
 
-export type BannerType = "error" | "warning";
+export type BannerTone = "warn" | "bad";
 
 export interface BannerProps {
-  type?: BannerType;
+  /** Dot + tint family. */
+  tone?: BannerTone;
+  /** Live-region role for screen readers. */
+  role?: "status" | "alert";
   children: ReactNode;
   className?: string;
 }
 
 export default function Banner({
-  type = "warning",
+  tone = "warn",
+  role,
   children,
   className,
 }: BannerProps) {
   return (
     <div
-      className={`banner banner--${type}${className ? ` ${className}` : ""}`}
-      role={type === "error" ? "alert" : "status"}
+      className={`banner banner--${tone}${className ? ` ${className}` : ""}`}
+      role={role ?? (tone === "bad" ? "alert" : "status")}
     >
-      {children}
+      <span
+        className={`dot dot--${tone === "bad" ? "bad" : "warn"}`}
+        aria-hidden="true"
+      />
+      <span className="banner-text">{children}</span>
     </div>
   );
 }
