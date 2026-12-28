@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  base: "/pourwright/",
+  // GitHub Pages serves the project from /pourwright/; local Docker serves it at /.
+  base: process.env.GITHUB_PAGES === "true" ? "/pourwright/" : "/",
 });
